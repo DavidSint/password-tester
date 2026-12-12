@@ -6,9 +6,11 @@ import vm from "node:vm";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import {
 	type PasswordErrorCode,
+	type PasswordErrorReport,
 	type PasswordReport,
 	type PasswordStrength,
 	type PasswordStrengthLevel,
+	type PasswordStrengthReport,
 	type PasswordWarningCode,
 	type TestPasswordOptions,
 	testPassword,
@@ -70,9 +72,11 @@ describe("TypeScript Declarations & Exported Types", () => {
 		];
 		const expectedExports = [
 			"PasswordErrorCode",
+			"PasswordErrorReport",
 			"PasswordReport",
 			"PasswordStrength",
 			"PasswordStrengthLevel",
+			"PasswordStrengthReport",
 			"PasswordWarningCode",
 			"TestPasswordOptions",
 			"testPassword",
@@ -106,6 +110,15 @@ describe("TypeScript Declarations & Exported Types", () => {
 		expectTypeOf<PasswordReport["errorCode"]>().toEqualTypeOf<
 			PasswordErrorCode | undefined
 		>();
+
+		const report = {} as PasswordReport;
+		if (report.errorCode) {
+			expectTypeOf(report).toEqualTypeOf<PasswordErrorReport>();
+			expectTypeOf(report.strength).toEqualTypeOf<"ERROR">();
+			expectTypeOf(report.strengthLevel).toEqualTypeOf<0>();
+		} else {
+			expectTypeOf(report).toEqualTypeOf<PasswordStrengthReport>();
+		}
 	});
 });
 
@@ -277,14 +290,20 @@ describe("Browser & Web-Standard ESM Consumption", () => {
 		);
 
 		const sandbox: {
+			AbortController: typeof AbortController;
+			clearTimeout: typeof clearTimeout;
 			crypto: Crypto;
+			setTimeout: typeof setTimeout;
 			TextEncoder: typeof TextEncoder;
 			fetch: (
 				url: string,
 			) => Promise<{ ok: boolean; text: () => Promise<string> }>;
 			__exports?: { testPassword: typeof testPassword };
 		} = {
+			AbortController: globalThis.AbortController,
+			clearTimeout: globalThis.clearTimeout,
 			crypto: globalThis.crypto,
+			setTimeout: globalThis.setTimeout,
 			TextEncoder: globalThis.TextEncoder,
 			fetch: async (url: string) => {
 				if (url.endsWith("/CBFDA")) {

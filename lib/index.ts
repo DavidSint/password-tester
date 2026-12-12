@@ -4,6 +4,7 @@ import {
 	type TestPasswordOptions,
 	calculatePasswordEntropy,
 	calculateStrengthLevel,
+	countPasswordCharacters,
 	getOptions,
 	mapStrengthLevelToEnum,
 } from "./helpers";
@@ -11,9 +12,11 @@ import { checkIfPasswordHasBeenPwned } from "./hibp";
 
 export type {
 	PasswordErrorCode,
+	PasswordErrorReport,
 	PasswordReport,
 	PasswordStrength,
 	PasswordStrengthLevel,
+	PasswordStrengthReport,
 	PasswordWarningCode,
 	TestPasswordOptions,
 } from "./helpers";
@@ -30,13 +33,15 @@ export async function testPassword(
 		enableEntropyLowerBound,
 		enableReUsedPasswordCheck,
 		requireReUsedPasswordCheckSuccess,
+		reUsedPasswordCheckTimeoutMs,
+		signal,
 	} = getOptions(options);
 
 	const LOWER_ALLOWED_ENTROPY = 25;
 
 	const entropy = calculatePasswordEntropy(password);
 
-	if (password.length < 8) {
+	if (countPasswordCharacters(password) < 8) {
 		return {
 			errorCode: "MIN_CHARS_NOT_MET",
 			strength: "ERROR",
@@ -57,8 +62,13 @@ export async function testPassword(
 	let warningCode: PasswordWarningCode | undefined;
 	if (enableReUsedPasswordCheck) {
 		try {
-			const hasBeenPreviouslyPwned =
-				await checkIfPasswordHasBeenPwned(password);
+			const hasBeenPreviouslyPwned = await checkIfPasswordHasBeenPwned(
+				password,
+				{
+					timeoutMs: reUsedPasswordCheckTimeoutMs,
+					signal,
+				},
+			);
 			if (hasBeenPreviouslyPwned) {
 				return {
 					warningCode: "PASSWORD_PREVIOUSLY_EXPOSED",
@@ -67,7 +77,7 @@ export async function testPassword(
 					entropy,
 				};
 			}
-		} catch (e) {
+		} catch {
 			if (requireReUsedPasswordCheckSuccess) {
 				return {
 					errorCode: "FAILED_TO_CHECK_PASSWORD_REUSE",
