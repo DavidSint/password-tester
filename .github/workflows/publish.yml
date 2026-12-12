@@ -3,23 +3,26 @@ name: Publish to NPM
 on:
   release:
     types: [created]
+  workflow_dispatch:
 
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Setup Node
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
-          node-version: 20
-          registry-url: https://registry.npmjs.org/
+          node-version: 22
+      - name: Update npm for Trusted Publishing
+        run: npm install -g npm@latest
       - name: Install and build
         run: npm ci && npm run build
       - name: Test
         run: npm test
       - name: Publish library to npm
-        run: npm publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public
