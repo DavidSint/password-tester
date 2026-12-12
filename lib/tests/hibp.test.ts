@@ -14,9 +14,19 @@ afterEach(() => {
 
 describe("Have I Been Pwned", () => {
 	test("password been reused", async () => {
+		vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+			ok: true,
+			text: async () => "1E4C9B93F3F0682250B6CF8331B7EE68FD8:42\r\n",
+		} as Response);
+
 		expect(await checkIfPasswordHasBeenPwned("password")).toBe(true);
 	});
 	test("password not been reused", async () => {
+		vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+			ok: true,
+			text: async () => "00000000000000000000000000000000000:1\r\n",
+		} as Response);
+
 		expect(
 			await checkIfPasswordHasBeenPwned("123934534fjsdkfsjl; mnlpdfs£@!^$&$"),
 		).toBe(false);
@@ -30,7 +40,7 @@ describe("Have I Been Pwned", () => {
 			"Unable to access Have I Been Pwned",
 		);
 	});
-	test("sends k-anonymity prefix and Add-Padding header", async () => {
+	test("sends k-anonymity prefix, Add-Padding header, and AbortSignal", async () => {
 		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
 			ok: true,
 			text: async () => "1E4C9B93F3F0682250B6CF8331B7EE68FD8:42\r\n",
@@ -43,6 +53,7 @@ describe("Have I Been Pwned", () => {
 				headers: {
 					"Add-Padding": "true",
 				},
+				signal: expect.any(AbortSignal),
 			},
 		);
 	});
@@ -71,6 +82,70 @@ describe("Have I Been Pwned", () => {
 		await expect(checkIfPasswordHasBeenPwned("password")).rejects.toThrow(
 			"Network error",
 		);
+	});
+	test("ignores malformed lines without count separator or non-numeric count", async () => {
+		vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+			ok: true,
+			text: async () =>
+				"1E4C9B93F3F0682250B6CF8331B7EE68FD8\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:invalid\r\n",
+		} as Response);
+
+		await expect(checkIfPasswordHasBeenPwned("password")).resolves.toBe(false);
+	});
+	test("rejects when timeoutMs expires", async () => {
+		vi.spyOn(globalThis, "fetch").mockImplementationOnce(
+			(_input, init) =>
+				new Promise((_resolve, reject) => {
+					init?.signal?.addEventListener(
+						"abort",
+						() => reject(init.signal?.reason ?? new Error("Aborted")),
+						{ once: true },
+					);
+				}),
+		);
+
+		await expect(
+			checkIfPasswordHasBeenPwned("password", { timeoutMs: 10 }),
+		).rejects.toThrow("Have I Been Pwned request timed out");
+	});
+	test("rejects when external AbortSignal aborts pre-request or mid-request", async () => {
+		const preAborted = new AbortController();
+		preAborted.abort(new Error("Pre-aborted"));
+		const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+		await expect(
+			checkIfPasswordHasBeenPwned("password", { signal: preAborted.signal }),
+		).rejects.toThrow("Pre-aborted");
+		expect(fetchSpy).not.toHaveBeenCalled();
+
+		const midController = new AbortController();
+		let markFetchStarted!: () => void;
+		const fetchStarted = new Promise<void>((resolve) => {
+			markFetchStarted = resolve;
+		});
+
+		fetchSpy.mockImplementationOnce(
+			(_input, init) =>
+				new Promise((_resolve, reject) => {
+					markFetchStarted();
+					if (init?.signal?.aborted) {
+						reject(init.signal.reason ?? new Error("Aborted"));
+						return;
+					}
+					init?.signal?.addEventListener(
+						"abort",
+						() => reject(init.signal?.reason ?? new Error("Aborted")),
+						{ once: true },
+					);
+				}),
+		);
+
+		const pending = checkIfPasswordHasBeenPwned("password", {
+			signal: midController.signal,
+		});
+		await fetchStarted;
+		midController.abort(new Error("Mid-aborted"));
+		await expect(pending).rejects.toThrow("Mid-aborted");
 	});
 });
 

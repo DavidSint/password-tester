@@ -17,23 +17,51 @@ export type PasswordStrength =
 
 export type PasswordStrengthLevel = 5 | 4 | 3 | 2 | 1 | 0;
 
-export type PasswordReport = {
-	strength: PasswordStrength;
-	strengthLevel: PasswordStrengthLevel;
+export type PasswordErrorReport = {
+	strength: "ERROR";
+	strengthLevel: 0;
+	entropy: number;
+	errorCode: PasswordErrorCode;
+	warningCode?: undefined;
+};
+
+export type PasswordStrengthReport = {
+	strength: Exclude<PasswordStrength, "ERROR">;
+	strengthLevel: Exclude<PasswordStrengthLevel, 0>;
 	entropy: number;
 	warningCode?: PasswordWarningCode;
-	errorCode?: PasswordErrorCode;
+	errorCode?: undefined;
 };
+
+export type PasswordReport = PasswordErrorReport | PasswordStrengthReport;
 
 export type TestPasswordOptions = {
 	enableEntropyLowerBound?: boolean;
 	enableReUsedPasswordCheck?: boolean;
 	requireReUsedPasswordCheckSuccess?: boolean;
+	reUsedPasswordCheckTimeoutMs?: number;
+	signal?: AbortSignal;
 };
 
-type CalculatedTestPasswordOptions = Required<TestPasswordOptions>;
+export const DEFAULT_REUSED_PASSWORD_CHECK_TIMEOUT_MS: number = 5000;
 
-export function mapStrengthLevelToEnum(level: number): PasswordStrength {
+type CalculatedTestPasswordOptions = {
+	enableEntropyLowerBound: boolean;
+	enableReUsedPasswordCheck: boolean;
+	requireReUsedPasswordCheckSuccess: boolean;
+	reUsedPasswordCheckTimeoutMs: number;
+	signal?: AbortSignal;
+};
+
+export function mapStrengthLevelToEnum(
+	level: Exclude<PasswordStrengthLevel, 0>,
+): Exclude<PasswordStrength, "ERROR">;
+export function mapStrengthLevelToEnum(
+	level: PasswordStrengthLevel,
+): PasswordStrength;
+export function mapStrengthLevelToEnum(
+	level: PasswordStrengthLevel,
+): PasswordStrength {
 	if (level >= 5) {
 		return "EXCELLENT";
 	}
@@ -52,29 +80,36 @@ export function mapStrengthLevelToEnum(level: number): PasswordStrength {
 	return "ERROR";
 }
 
+export function countPasswordCharacters(password: string): number {
+	return Array.from(password).length;
+}
+
 export function calculatePasswordEntropy(password: string): number {
-	const charsetSize = new Set(password).size;
-	const combinations = charsetSize ** password.length;
+	const characters = Array.from(password);
+	const charsetSize = new Set(characters).size;
+	const combinations = charsetSize ** characters.length;
 	if (Number.isFinite(combinations)) {
 		return Math.log2(combinations);
 	}
-	return password.length * Math.log2(charsetSize);
+	return characters.length * Math.log2(charsetSize);
 }
 
-export function calculateStrengthLevel(entropy: number): PasswordStrengthLevel {
+export function calculateStrengthLevel(
+	entropy: number,
+): Exclude<PasswordStrengthLevel, 0> {
 	if (entropy >= 100) {
-		return 5; // EXCELLENT
+		return 5;
 	}
 	if (entropy >= 80) {
-		return 4; // VERY GOOD
+		return 4;
 	}
 	if (entropy >= 60) {
-		return 3; // GOOD
+		return 3;
 	}
-	if (entropy > 30) {
-		return 2; // FAIR
+	if (entropy >= 30) {
+		return 2;
 	}
-	return 1; // POOR
+	return 1;
 }
 
 export function getOptions(
@@ -84,9 +119,14 @@ export function getOptions(
 	const enableReUsedPasswordCheck = options?.enableReUsedPasswordCheck ?? true;
 	const requireReUsedPasswordCheckSuccess =
 		options?.requireReUsedPasswordCheckSuccess ?? true;
+	const reUsedPasswordCheckTimeoutMs =
+		options?.reUsedPasswordCheckTimeoutMs ??
+		DEFAULT_REUSED_PASSWORD_CHECK_TIMEOUT_MS;
 	return {
 		enableEntropyLowerBound,
 		enableReUsedPasswordCheck,
 		requireReUsedPasswordCheckSuccess,
+		reUsedPasswordCheckTimeoutMs,
+		signal: options?.signal,
 	};
 }

@@ -1,11 +1,4 @@
-import {
-	type MockedFunction,
-	afterEach,
-	describe,
-	expect,
-	test,
-	vi,
-} from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { testPassword } from "..";
 
 afterEach(() => {
@@ -210,6 +203,11 @@ describe("Thrown Error Scenarios", () => {
 
 describe("Re-Used Password Check", () => {
 	test("password is POOR with warning if reused", async () => {
+		vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+			ok: true,
+			text: async () => "C6008F9CAB4083784CBD1874F76618D2A97:42\r\n",
+		} as Response);
+
 		const report = await testPassword("password123");
 		expect(report).toMatchObject({
 			warningCode: "PASSWORD_PREVIOUSLY_EXPOSED",
@@ -381,6 +379,78 @@ describe("API Usage Modes", () => {
 		expect(report).toMatchObject({
 			strength: "EXCELLENT",
 			strengthLevel: 5,
+		});
+	});
+	test("counts Unicode surrogate-pair emoji by code point rather than UTF-16 code unit", async () => {
+		const fourEmojiReport = await testPassword("😀😀😀😀", {
+			enableReUsedPasswordCheck: false,
+		});
+		expect(fourEmojiReport).toEqual({
+			errorCode: "MIN_CHARS_NOT_MET",
+			strength: "ERROR",
+			strengthLevel: 0,
+			entropy: 0,
+		});
+
+		const eightUniqueEmojiReport = await testPassword("😀😁😂😃😄😅😆😇", {
+			enableReUsedPasswordCheck: false,
+			enableEntropyLowerBound: false,
+		});
+		expect(eightUniqueEmojiReport).toEqual({
+			strength: "POOR",
+			strengthLevel: 1,
+			entropy: 24,
+		});
+	});
+	test("reUsedPasswordCheckTimeoutMs aborts hanging HIBP request", async () => {
+		vi.spyOn(globalThis, "fetch").mockImplementation(
+			(_input, init) =>
+				new Promise((_resolve, reject) => {
+					init?.signal?.addEventListener(
+						"abort",
+						() => reject(init.signal?.reason ?? new Error("Aborted")),
+						{ once: true },
+					);
+				}),
+		);
+
+		const strictReport = await testPassword("password123", {
+			reUsedPasswordCheckTimeoutMs: 10,
+		});
+		expect(strictReport).toEqual({
+			errorCode: "FAILED_TO_CHECK_PASSWORD_REUSE",
+			strength: "ERROR",
+			strengthLevel: 0,
+			entropy: 36.541209043760986,
+		});
+
+		const lenientReport = await testPassword("password123", {
+			reUsedPasswordCheckTimeoutMs: 10,
+			requireReUsedPasswordCheckSuccess: false,
+		});
+		expect(lenientReport).toEqual({
+			warningCode: "FAILED_TO_CHECK_PASSWORD_REUSE",
+			strength: "FAIR",
+			strengthLevel: 2,
+			entropy: 36.541209043760986,
+		});
+	});
+	test("caller AbortSignal cancels HIBP check", async () => {
+		const controller = new AbortController();
+		controller.abort(new Error("User cancelled"));
+
+		vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) =>
+			Promise.reject(init?.signal?.reason ?? new Error("Aborted")),
+		);
+
+		const report = await testPassword("password123", {
+			signal: controller.signal,
+		});
+		expect(report).toEqual({
+			errorCode: "FAILED_TO_CHECK_PASSWORD_REUSE",
+			strength: "ERROR",
+			strengthLevel: 0,
+			entropy: 36.541209043760986,
 		});
 	});
 });

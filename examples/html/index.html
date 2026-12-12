@@ -63,54 +63,84 @@
     </form>
     <script type="module">
       import { testPassword } from '../../dist/index.js';
-      document.addEventListener("DOMContentLoaded", function () {
-        const passwordInput = document.getElementById("password");
-        const entropySpan = document.getElementById("password-entropy");
-        const strengthSpan = document.getElementById("password-strength");
-        const warningLabelSpan = document.getElementById("password-warning-label");
-        const warningSpan = document.getElementById("password-warning");
-        const errorLabelSpan = document.getElementById("password-error-label");
-        const errorSpan = document.getElementById("password-error");
 
-        passwordInput.addEventListener("input", async function () {
-          const inputValue = passwordInput.value;
-          if (inputValue.length > 0) {
-            const { errorCode, warningCode, strength, entropy, strengthLevel } =
-              await testPassword(inputValue);
+      const passwordInput = document.getElementById("password");
+      const entropySpan = document.getElementById("password-entropy");
+      const strengthSpan = document.getElementById("password-strength");
+      const warningLabelSpan = document.getElementById("password-warning-label");
+      const warningSpan = document.getElementById("password-warning");
+      const errorLabelSpan = document.getElementById("password-error-label");
+      const errorSpan = document.getElementById("password-error");
 
-            entropySpan.innerText = entropy ?? "0";
-            strengthSpan.innerText = strength ?? "N/A";
+      let debounceTimer;
+      let activeController;
 
-            warningLabelSpan.innerText = warningCode ? "Warning: " : "";
-            warningSpan.innerText = warningCode ?? "";
+      function resetOutput() {
+        entropySpan.innerText = "0";
+        strengthSpan.innerText = "N/A";
+        strengthSpan.className = "";
+        warningLabelSpan.innerText = "";
+        warningSpan.innerText = "";
+        errorLabelSpan.innerText = "";
+        errorSpan.innerText = "";
+      }
 
-            errorLabelSpan.innerText = errorCode ? "Error: " : "";
-            errorSpan.innerText = errorCode ?? "";
+      passwordInput.addEventListener("input", function () {
+        clearTimeout(debounceTimer);
+        if (activeController) {
+          activeController.abort();
+          activeController = undefined;
+        }
 
-            switch (strengthLevel) {
-              case 0:
-              case 1:
-                strengthSpan.className = "error";
-                break;
-              case 2:
-                strengthSpan.className = "fair";
-                break;
-              case 3:
-                strengthSpan.className = "good";
-                break;
-              case 4:
-                strengthSpan.className = "very_good";
-                break;
-              case 5:
-                strengthSpan.className = "excellent";
-                break;
+        const inputValue = passwordInput.value;
+        if (inputValue.length === 0) {
+          resetOutput();
+          return;
+        }
 
-              default:
-                strengthSpan.className = "";
-                break;
-            }
+        debounceTimer = setTimeout(async function () {
+          const controller = new AbortController();
+          activeController = controller;
+
+          const { errorCode, warningCode, strength, entropy, strengthLevel } =
+            await testPassword(inputValue, { signal: controller.signal });
+
+          if (controller.signal.aborted || passwordInput.value !== inputValue) {
+            return;
           }
-        });
+
+          entropySpan.innerText = entropy ?? "0";
+          strengthSpan.innerText = strength ?? "N/A";
+
+          warningLabelSpan.innerText = warningCode ? "Warning: " : "";
+          warningSpan.innerText = warningCode ?? "";
+
+          errorLabelSpan.innerText = errorCode ? "Error: " : "";
+          errorSpan.innerText = errorCode ?? "";
+
+          switch (strengthLevel) {
+            case 0:
+            case 1:
+              strengthSpan.className = "error";
+              break;
+            case 2:
+              strengthSpan.className = "fair";
+              break;
+            case 3:
+              strengthSpan.className = "good";
+              break;
+            case 4:
+              strengthSpan.className = "very_good";
+              break;
+            case 5:
+              strengthSpan.className = "excellent";
+              break;
+
+            default:
+              strengthSpan.className = "";
+              break;
+          }
+        }, 300);
       });
     </script>
   </body>

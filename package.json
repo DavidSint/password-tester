@@ -21,14 +21,20 @@
     }
   },
   "types": "./dist/index.d.ts",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "tsdown --watch",
     "build": "tsdown",
     "test": "vitest",
+    "test:run": "vitest run",
+    "test:live": "RUN_LIVE_HIBP_TESTS=true vitest run lib/tests/hibp.integration.test.ts",
+    "typecheck": "tsc --noEmit",
     "coverage": "vitest run --coverage",
     "format": "biome format --write ./lib",
     "lint": "biome lint ./lib",
-    "fix": "biome check --apply ./lib"
+    "fix": "biome check --write ./lib"
   },
   "author": "David Sint",
   "license": "(MIT OR Apache-2.0)",
@@ -53,10 +59,11 @@
     "have i been pwned"
   ],
   "devDependencies": {
-    "@biomejs/biome": "1.5.3",
+    "@biomejs/biome": "^2.6.10",
     "@types/node": "^22.15.29",
     "@vitest/coverage-v8": "^4.1.12",
     "tsdown": "^0.12.5",
+    "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   }
 }
