@@ -1,6 +1,6 @@
 {
   "name": "password-tester",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "Test password/phrases to ensure strong entropy and no reuse from a password breach, based on the latest guidance.",
   "type": "module",
   "files": [
@@ -10,8 +10,14 @@
   "module": "./dist/index.js",
   "exports": {
     ".": {
-      "require": "./dist/index.cjs",
-      "import": "./dist/index.js"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     }
   },
   "types": "./dist/index.d.ts",

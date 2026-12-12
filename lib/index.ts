@@ -9,7 +9,14 @@ import {
 } from "./helpers";
 import { checkIfPasswordHasBeenPwned } from "./hibp";
 
-export { type PasswordReport, type TestPasswordOptions } from "./helpers";
+export type {
+	PasswordErrorCode,
+	PasswordReport,
+	PasswordStrength,
+	PasswordStrengthLevel,
+	PasswordWarningCode,
+	TestPasswordOptions,
+} from "./helpers";
 
 export async function testPassword(
 	password: string,

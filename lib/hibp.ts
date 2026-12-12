@@ -26,11 +26,12 @@ export async function checkIfPasswordHasBeenPwned(
 		throw new Error("Unable to access Have I Been Pwned");
 	}
 	const data = await res.text();
-	const passwordSuffixHashes: Array<string> | null = data.split("\r\n");
+	const passwordSuffixHashes: string[] = data.split(/\r?\n/);
 
 	const passwordHashIsPresent = passwordSuffixHashes.find(
 		(hashEntry: string) => {
-			return hashEntry.startsWith(sha1HashSuffix) && !hashEntry.endsWith(":0");
+			const [suffix, count] = hashEntry.trim().split(":");
+			return suffix === sha1HashSuffix && count !== "0";
 		},
 	);
 	return !!passwordHashIsPresent;

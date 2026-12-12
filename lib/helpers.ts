@@ -31,11 +31,7 @@ export type TestPasswordOptions = {
 	requireReUsedPasswordCheckSuccess?: boolean;
 };
 
-type CalculatedTestPasswordOptions = {
-	enableEntropyLowerBound?: boolean;
-	enableReUsedPasswordCheck?: boolean;
-	requireReUsedPasswordCheckSuccess?: boolean;
-};
+type CalculatedTestPasswordOptions = Required<TestPasswordOptions>;
 
 export function mapStrengthLevelToEnum(level: number): PasswordStrength {
 	if (level >= 5) {
@@ -58,9 +54,11 @@ export function mapStrengthLevelToEnum(level: number): PasswordStrength {
 
 export function calculatePasswordEntropy(password: string): number {
 	const charsetSize = new Set(password).size;
-
-	const entropy = Math.log2(charsetSize ** password.length);
-	return entropy;
+	const combinations = charsetSize ** password.length;
+	if (Number.isFinite(combinations)) {
+		return Math.log2(combinations);
+	}
+	return password.length * Math.log2(charsetSize);
 }
 
 export function calculateStrengthLevel(entropy: number): PasswordStrengthLevel {

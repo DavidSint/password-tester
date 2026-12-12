@@ -1,5 +1,16 @@
-import { type MockedFunction, describe, expect, test, vi } from "vitest";
+import {
+	type MockedFunction,
+	afterEach,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
 import { testPassword } from "..";
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
 
 describe("Entropy Scenarios", () => {
 	test('only alphabetical "test" entropy', async () => {
@@ -141,10 +152,7 @@ describe("Rule Error Scenarios", () => {
 		});
 	});
 	test("failed reused password request returns error", async () => {
-		const fetchSafeBox = global.fetch;
-		global.fetch = vi.fn();
-
-		(fetch as MockedFunction<typeof fetch>).mockResolvedValueOnce({
+		vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
 			ok: false,
 		} as Response);
 
@@ -156,14 +164,9 @@ describe("Rule Error Scenarios", () => {
 			strengthLevel: 0,
 			entropy: 36.541209043760986,
 		});
-
-		global.fetch = fetchSafeBox;
 	});
 	test("failed reused password request is allowed, but returns warning", async () => {
-		const fetchSafeBox = global.fetch;
-		global.fetch = vi.fn();
-
-		(fetch as MockedFunction<typeof fetch>).mockResolvedValueOnce({
+		vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
 			ok: false,
 		} as Response);
 
@@ -177,8 +180,6 @@ describe("Rule Error Scenarios", () => {
 			strengthLevel: 2,
 			entropy: 36.541209043760986,
 		});
-
-		global.fetch = fetchSafeBox;
 	});
 	test("no errorCode if no errors", async () => {
 		const report = await testPassword("abcdefghijklmnopqrstuvw", {
@@ -192,7 +193,18 @@ describe("Thrown Error Scenarios", () => {
 	test("password must be string", async () => {
 		const res = async () =>
 			await testPassword({ test: 1 } as unknown as string);
-		expect(res).rejects.toThrowError("Password must be string");
+		await expect(res).rejects.toThrowError("Password must be string");
+	});
+	test("non-string primitives throw password must be string", async () => {
+		await expect(testPassword(null as unknown as string)).rejects.toThrowError(
+			"Password must be string",
+		);
+		await expect(
+			testPassword(undefined as unknown as string),
+		).rejects.toThrowError("Password must be string");
+		await expect(testPassword(123 as unknown as string)).rejects.toThrowError(
+			"Password must be string",
+		);
 	});
 });
 
@@ -206,10 +218,7 @@ describe("Re-Used Password Check", () => {
 		});
 	});
 	test("when allowed by options, password does not error if reused request failure occurs, but warning code is returned", async () => {
-		const fetchSafeBox = global.fetch;
-		global.fetch = vi.fn();
-
-		(fetch as MockedFunction<typeof fetch>).mockResolvedValueOnce({
+		vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
 			ok: false,
 		} as Response);
 
@@ -221,14 +230,9 @@ describe("Re-Used Password Check", () => {
 			strength: "FAIR",
 			strengthLevel: 2,
 		});
-
-		global.fetch = fetchSafeBox;
 	});
 	test("password errors if reused and request failure is not allowed", async () => {
-		const fetchSafeBox = global.fetch;
-		global.fetch = vi.fn();
-
-		(fetch as MockedFunction<typeof fetch>).mockResolvedValueOnce({
+		vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
 			ok: false,
 		} as Response);
 
@@ -238,7 +242,145 @@ describe("Re-Used Password Check", () => {
 			strength: "ERROR",
 			strengthLevel: 0,
 		});
+	});
+	test("network rejection with requireReUsedPasswordCheckSuccess false returns warning", async () => {
+		vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(
+			new Error("Network failure"),
+		);
 
-		global.fetch = fetchSafeBox;
+		const report = await testPassword("password123", {
+			requireReUsedPasswordCheckSuccess: false,
+		});
+		expect(report).toEqual({
+			warningCode: "FAILED_TO_CHECK_PASSWORD_REUSE",
+			strength: "FAIR",
+			strengthLevel: 2,
+			entropy: 36.541209043760986,
+		});
+	});
+	test("network rejection with default options returns error", async () => {
+		vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(
+			new Error("Network failure"),
+		);
+
+		const report = await testPassword("password123");
+		expect(report).toEqual({
+			errorCode: "FAILED_TO_CHECK_PASSWORD_REUSE",
+			strength: "ERROR",
+			strengthLevel: 0,
+			entropy: 36.541209043760986,
+		});
+	});
+	test("clean HIBP response returns calculated strength without warning or error", async () => {
+		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+			ok: true,
+			text: async () => "00000000000000000000000000000000000:1\r\n",
+		} as Response);
+
+		const withFalseStrict = await testPassword("abcdefghijklmnopqrstuvw", {
+			requireReUsedPasswordCheckSuccess: false,
+		});
+		const withEmptyOptions = await testPassword("abcdefghijklmnopqrstuvw", {});
+		const withUndefinedOptions = await testPassword(
+			"abcdefghijklmnopqrstuvw",
+			undefined,
+		);
+		const withOmittedOptions = await testPassword("abcdefghijklmnopqrstuvw");
+
+		const expected = {
+			strength: "EXCELLENT",
+			strengthLevel: 5,
+			entropy: 104.0419249893113,
+		};
+		expect(withFalseStrict).toEqual(expected);
+		expect(withEmptyOptions).toEqual(expected);
+		expect(withUndefinedOptions).toEqual(expected);
+		expect(withOmittedOptions).toEqual(expected);
+		expect(withFalseStrict.warningCode).toBeUndefined();
+		expect(withFalseStrict.errorCode).toBeUndefined();
+		expect(fetchSpy).toHaveBeenCalledTimes(4);
+	});
+});
+
+describe("API Usage Modes", () => {
+	test("offline mode does not invoke fetch", async () => {
+		const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+		const report = await testPassword("abcdefghijklmnopqrstuvw", {
+			enableReUsedPasswordCheck: false,
+		});
+
+		expect(fetchSpy).not.toHaveBeenCalled();
+		expect(report).toEqual({
+			strength: "EXCELLENT",
+			strengthLevel: 5,
+			entropy: 104.0419249893113,
+		});
+	});
+	test("low entropy permitted mode allows low entropy passwords of at least 8 chars", async () => {
+		const lowEntropyReport = await testPassword("abcdefgh", {
+			enableEntropyLowerBound: false,
+			enableReUsedPasswordCheck: false,
+		});
+		expect(lowEntropyReport).toEqual({
+			strength: "POOR",
+			strengthLevel: 1,
+			entropy: 24,
+		});
+		expect(lowEntropyReport.errorCode).toBeUndefined();
+
+		const zeroEntropyReport = await testPassword("aaaaaaaa", {
+			enableEntropyLowerBound: false,
+			enableReUsedPasswordCheck: false,
+		});
+		expect(zeroEntropyReport).toEqual({
+			strength: "POOR",
+			strengthLevel: 1,
+			entropy: 0,
+		});
+	});
+	test("low entropy permitted mode still enforces minimum character length", async () => {
+		const report = await testPassword("test123", {
+			enableEntropyLowerBound: false,
+			enableReUsedPasswordCheck: false,
+		});
+		expect(report).toEqual({
+			errorCode: "MIN_CHARS_NOT_MET",
+			strength: "ERROR",
+			strengthLevel: 0,
+			entropy: 18.094737505048094,
+		});
+	});
+	test("low entropy permitted mode still runs HIBP check when enabled", async () => {
+		vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+			ok: true,
+			text: async () => "12A0743502B322E93A015BCF868E324D56A:12\r\n",
+		} as Response);
+
+		const report = await testPassword("abcdefgh", {
+			enableEntropyLowerBound: false,
+		});
+		expect(report).toEqual({
+			warningCode: "PASSWORD_PREVIOUSLY_EXPOSED",
+			strength: "POOR",
+			strengthLevel: 1,
+			entropy: 24,
+		});
+	});
+	test("long passphrase returns finite entropy without overflowing", async () => {
+		const passphrase =
+			"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".repeat(
+				3,
+			);
+		const report = await testPassword(passphrase, {
+			enableReUsedPasswordCheck: false,
+		});
+
+		expect(Number.isFinite(report.entropy)).toBe(true);
+		expect(report.entropy).toBeGreaterThan(1000);
+		expect(report).toMatchObject({
+			strength: "EXCELLENT",
+			strengthLevel: 5,
+		});
 	});
 });
